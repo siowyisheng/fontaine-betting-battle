@@ -23,7 +23,7 @@ npm test
 ## Deploy on Vercel
 
 1. Import this repository in Vercel. It detects Vite; no settings to change.
-2. In the project, open **Storage** → **Create Database** → **Upstash for Redis** (free plan) and connect it to the project. This adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables.
+2. In the project, open **Storage** and connect an **Upstash for Redis** database: a new one, or one you already have (such as the Big Meet site's). This adds the `KV_REST_API_URL` and `KV_REST_API_TOKEN` environment variables. Sharing is safe: every key this game saves starts with `fbb:`.
 3. Redeploy, then open `/author` to set the Host passcode and write the Questions. Send Players the site's address; keep `/host` for yourself.
 
 ## Editing
