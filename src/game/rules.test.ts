@@ -3,8 +3,10 @@ import type { AuthoredQuestion } from './questions';
 import {
   ODDS, SMALLER_THAN_ALL, adjustStash, markAllUnplayed, setPlayed, finish, join, layOutSlots, lockBets, newBattle, newFontaineGame, parseNumber,
   ranking, replaceQuestion, reveal, setBets, showGuesses, showQuestion, skipQuestion, submitGuess, undo,
+  canBeBonked, leave, removePlayer, renamePlayer,
   type FontaineGame,
 } from './rules';
+import { addBonk, newlyBonked } from './bonks';
 
 function ok(result: FontaineGame | string): FontaineGame {
   if (typeof result === 'string') throw new Error(`Refused: ${result}`);
@@ -140,13 +142,13 @@ describe('Questions and Battles', () => {
     expect(g.current?.questionId).toBe('q1');
   });
 
-  it('lets the organiser mark Questions played or unplayed, but not the one on the TV now', () => {
-    let g = ok(showQuestion(withPlayers('a'), QUESTIONS)); // q1 on the TV
-    expect(setPlayed(g, 'q1', false)).toMatch(/on the TV/);
+  it('lets the organiser mark Questions played or unplayed, but not the one in play now', () => {
+    let g = ok(showQuestion(withPlayers('a'), QUESTIONS)); // q1 in play
+    expect(setPlayed(g, 'q1', false)).toMatch(/in play/);
     g = ok(setPlayed(g, 'q2', true)); // retire q2
     g = ok(reveal(ok(lockBets(ok(showGuesses(ok(submitGuess(g, 'a', 1))))))));
     expect(ok(showQuestion(g, QUESTIONS)).current?.questionId).toBe('q3');
-    expect(setPlayed(g, 'q1', false)).toMatch(/on the TV/); // still on screen until the next Question
+    expect(setPlayed(g, 'q1', false)).toMatch(/in play/); // still on screen until the next Question
   });
 
   it('keeps a mark when the Host presses Undo afterwards', () => {
@@ -156,7 +158,7 @@ describe('Questions and Battles', () => {
     expect(ok(undo(g)).played).toContain('q5');
   });
 
-  it('marks everything unplayed except the Question on the TV now', () => {
+  it('marks everything unplayed except the Question in play now', () => {
     let g = ok(showQuestion(withPlayers('a'), QUESTIONS));
     g = ok(setPlayed(ok(setPlayed(g, 'q7', true)), 'q8', true));
     expect(ok(markAllUnplayed(g)).played).toEqual(['q1']);
@@ -191,5 +193,63 @@ describe('Questions and Battles', () => {
     let g = withPlayers('a', 'b', 'c');
     g = ok(adjustStash(ok(adjustStash(g, 'a', 5)), 'b', 5));
     expect(ranking(g.players).map((r) => r.place)).toEqual([1, 1, 3]);
+  });
+});
+
+describe('the Lobby, leaving and removal', () => {
+  it('lets a Player rename or leave only in the Lobby', () => {
+    let g = withPlayers('a', 'b');
+    g = ok(renamePlayer(g, 'a', 'Ayaka'));
+    expect(g.players[0].name).toBe('Ayaka');
+    expect(join(g, 'a', 'Someone else')).toBe('Already joined.');
+    g = ok(leave(g, 'b'));
+    expect(g.players.map((p) => p.deviceId)).toEqual(['a']);
+    const started = ok(showQuestion(g, QUESTIONS));
+    expect(renamePlayer(started, 'a', 'New')).toMatch(/before the first Question/);
+    expect(leave(started, 'a')).toMatch(/before the first Question/);
+  });
+
+  it('removes a Player at any time, with their Guess, Bets and Stash, and Undo keeps them out', () => {
+    let g = ok(showQuestion(withPlayers('a', 'b', 'c'), QUESTIONS));
+    g = ok(submitGuess(g, 'a', 10));
+    g = ok(submitGuess(g, 'b', 10));
+    g = ok(submitGuess(g, 'c', 20));
+    g = ok(showGuesses(g));
+    g = ok(setBets(g, 'b', [{ slot: SMALLER_THAN_ALL, mora: 0 }]));
+    g = ok(removePlayer(g, 'b'));
+    expect(g.players.map((p) => p.deviceId)).toEqual(['a', 'c']);
+    expect(g.bets.b).toBeUndefined();
+    expect(g.slots.find((s) => s.guess === 10)?.by).toEqual(['a']);
+    expect(g.removed).toEqual(['b']);
+    const undone = ok(undo(g));
+    expect(undone.players.map((p) => p.deviceId)).toEqual(['a', 'c']);
+    expect(undone.removed).toEqual(['b']);
+    const back = ok(join(undone, 'b', 'B'));
+    expect(back.removed).toEqual([]);
+    expect(back.players.find((p) => p.deviceId === 'b')?.stash).toBe(0);
+  });
+});
+
+describe('Bonks', () => {
+  it('only hurry Players holding things up', () => {
+    let g = ok(showQuestion(withPlayers('a', 'b'), QUESTIONS));
+    expect(canBeBonked(g, 'a')).toBe(true);
+    g = ok(submitGuess(g, 'a', 5));
+    expect(canBeBonked(g, 'a')).toBe(false);
+    g = ok(submitGuess(g, 'b', 9));
+    g = ok(showGuesses(g));
+    expect(canBeBonked(g, 'a')).toBe(true);
+    g = ok(setBets(g, 'a', [{ slot: SMALLER_THAN_ALL, mora: 0 }]));
+    expect(canBeBonked(g, 'a')).toBe(true);
+    g = ok(setBets(g, 'a', [{ slot: SMALLER_THAN_ALL, mora: 0 }, { slot: SMALLER_THAN_ALL, mora: 0 }]));
+    expect(canBeBonked(g, 'a')).toBe(false);
+    expect(canBeBonked(ok(lockBets(g)), 'b')).toBe(false);
+    expect(canBeBonked(g, 'nobody')).toBe(false);
+  });
+
+  it('count up per Player and report who was newly Bonked', () => {
+    const d = addBonk(addBonk(addBonk(null, 'a'), 'a'), 'b');
+    expect(d.counts).toEqual({ a: 2, b: 1 });
+    expect(newlyBonked({ a: 1, b: 1 }, d.counts)).toEqual(['a']);
   });
 });

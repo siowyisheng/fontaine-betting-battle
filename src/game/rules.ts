@@ -73,6 +73,8 @@ export interface FontaineGame {
   answer: number | null;
   winningSlot: number | null;
   payouts: Record<string, number>;
+  /** Device ids the Host removed: their device says so instead of rejoining on its own. */
+  removed: string[];
   /** The game as it was before the last Host step, for Undo. */
   before: Omit<FontaineGame, 'before'> | null;
 }
@@ -96,6 +98,7 @@ export function newFontaineGame(played: string[] = []): FontaineGame {
     answer: null,
     winningSlot: null,
     payouts: {},
+    removed: [],
     before: null,
   };
 }
@@ -104,6 +107,7 @@ export function newFontaineGame(played: string[] = []): FontaineGame {
 export function newBattle(game: FontaineGame): Result {
   return {
     ...newFontaineGame(game.played),
+    removed: game.removed ?? [],
     players: game.players.map((p) => ({ ...p, stash: 0, sittingOut: false })),
   };
 }
@@ -120,25 +124,78 @@ export function undo(game: FontaineGame): Result {
   // Players who joined since keep their seat.
   const known = new Set(game.before.players.map((p) => p.deviceId));
   const joined = game.players.filter((p) => !known.has(p.deviceId)).map((p) => ({ ...p, sittingOut: true }));
-  return { ...game.before, players: [...game.before.players, ...joined], before: null };
+  // Removals stand: Undo never brings back a removed Player.
+  return { ...game.before, players: [...game.before.players, ...joined], removed: game.removed ?? [], before: null };
 }
 
 // ---------- Players ----------
 
+const cleanName = (name: string) => name.trim().slice(0, 24);
+
+/** Joins the Battle (also after being removed). Renaming is renamePlayer, in the Lobby only. */
 export function join(game: FontaineGame, deviceId: string, name: string): Result {
-  const clean = name.trim().slice(0, 24);
+  const clean = cleanName(name);
   if (!clean) return 'Enter a name.';
-  const existing = game.players.find((p) => p.deviceId === deviceId);
-  if (existing) {
-    if (existing.name === clean) return 'Already joined.';
-    return { ...game, players: game.players.map((p) => (p === existing ? { ...p, name: clean } : p)) };
-  }
+  if (game.players.some((p) => p.deviceId === deviceId)) return 'Already joined.';
   if (game.players.length >= MAX_PLAYERS) return 'The Battle is full.';
   const used = new Set(game.players.map((p) => p.color));
   const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[game.players.length % PALETTE.length];
   // Before the first Guesses are shown, or while Guesses are open, a newcomer plays this Question.
   const sittingOut = game.step === 'betting' || game.step === 'locked' || game.step === 'revealed';
-  return { ...game, players: [...game.players, { deviceId, name: clean, color, stash: 0, sittingOut }] };
+  return {
+    ...game,
+    removed: (game.removed ?? []).filter((id) => id !== deviceId),
+    players: [...game.players, { deviceId, name: clean, color, stash: 0, sittingOut }],
+  };
+}
+
+export function renamePlayer(game: FontaineGame, deviceId: string, name: string): Result {
+  if (game.step !== 'lobby') return 'You can change your name before the first Question.';
+  const clean = cleanName(name);
+  if (!clean) return 'Enter a name.';
+  const player = game.players.find((p) => p.deviceId === deviceId);
+  if (!player) return 'Join first.';
+  if (player.name === clean) return 'No change.';
+  return { ...game, players: game.players.map((p) => (p === player ? { ...p, name: clean } : p)) };
+}
+
+/** Drops a Player from the game, the Undo copy included, so Undo never brings them back. */
+function without(game: Omit<FontaineGame, 'before'>, deviceId: string): Omit<FontaineGame, 'before'> {
+  const { [deviceId]: _guess, ...guesses } = game.guesses;
+  const { [deviceId]: _bets, ...bets } = game.bets;
+  return {
+    ...game,
+    players: game.players.filter((p) => p.deviceId !== deviceId),
+    guesses,
+    bets,
+    slots: game.slots.map((s) => ({ ...s, by: s.by.filter((id) => id !== deviceId) })),
+  };
+}
+
+/** A Player leaves the Lobby, giving up their color and place. */
+export function leave(game: FontaineGame, deviceId: string): Result {
+  if (game.step !== 'lobby') return 'You can only leave before the first Question.';
+  if (!game.players.some((p) => p.deviceId === deviceId)) return 'Not in the Battle.';
+  return { ...without(game, deviceId), before: game.before && without(game.before, deviceId) };
+}
+
+/** The Host removes a Player at any time; their Stash leaves with them. */
+export function removePlayer(game: FontaineGame, deviceId: string): Result {
+  if (!game.players.some((p) => p.deviceId === deviceId)) return 'No such Player.';
+  return {
+    ...without(game, deviceId),
+    removed: [...(game.removed ?? []).filter((id) => id !== deviceId), deviceId],
+    before: game.before && without(game.before, deviceId),
+  };
+}
+
+/** A Player holding up the Battle: no Guess yet while Guessing, or fewer than both Bet Markers placed while Betting. */
+export function canBeBonked(game: FontaineGame, deviceId: string): boolean {
+  const player = game.players.find((p) => p.deviceId === deviceId);
+  if (!player || player.sittingOut) return false;
+  if (game.step === 'guessing') return !(deviceId in game.guesses);
+  if (game.step === 'betting') return (game.bets[deviceId] ?? []).length < MARKERS_PER_PLAYER;
+  return false;
 }
 
 export function adjustStash(game: FontaineGame, deviceId: string, delta: number): Result {
@@ -199,13 +256,13 @@ export function replaceQuestion(game: FontaineGame, text: string): Result {
   return step(game, { ...snapshot(game), ...freshQuestion, current: { questionId: null, text: clean, answer: null, source: '' } });
 }
 
-/** The authored Question the TV is showing right now, if any. */
+/** The authored Question in play right now, if any. */
 export const onTvNow = (game: FontaineGame) =>
   game.step === 'lobby' || game.step === 'final' ? null : (game.current?.questionId ?? null);
 
 /** The organiser marks a Question Played (to retire it) or unplayed (to use it again). */
 export function setPlayed(game: FontaineGame, questionId: string, played: boolean): Result {
-  if (onTvNow(game) === questionId) return 'That Question is on the TV now.';
+  if (onTvNow(game) === questionId) return 'That Question is in play now.';
   const isPlayed = game.played.includes(questionId);
   if (isPlayed === played) return 'No change.';
   const apply = (list: string[]) => (played ? [...list.filter((id) => id !== questionId), questionId] : list.filter((id) => id !== questionId));
@@ -213,7 +270,7 @@ export function setPlayed(game: FontaineGame, questionId: string, played: boolea
   return { ...game, played: apply(game.played), before: game.before && { ...game.before, played: apply(game.before.played) } };
 }
 
-/** Every Question unplayed again, except the one on the TV now. */
+/** Every Question unplayed again, except the one in play now. */
 export function markAllUnplayed(game: FontaineGame): Result {
   const keep = onTvNow(game);
   const apply = (list: string[]) => list.filter((id) => id === keep);

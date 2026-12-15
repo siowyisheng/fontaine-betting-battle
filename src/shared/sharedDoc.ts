@@ -13,6 +13,10 @@ interface Snapshot<T> {
 /** A change to apply: return the new document, or a string explaining why the change is not allowed. */
 export type Change<T> = (doc: T | null, serverNow: number) => T | string;
 
+const MAX_ATTEMPTS = 10;
+export const CONNECTION_ERROR = 'Couldn’t reach the game. Check your connection.';
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 let serverOffsetMs = 0; // server clock minus this device's clock
 export const serverNow = () => Date.now() + serverOffsetMs;
 
@@ -41,9 +45,18 @@ async function fetchServer<T>(name: string): Promise<Snapshot<T> | undefined> {
   }
 }
 
+/** Set once the server store has answered: from then on a failed read is a connection problem, not a missing store. */
+let serverSeen = false;
+
 async function read<T>(name: string): Promise<{ snapshot: Snapshot<T>; storage: Storage }> {
   const server = await fetchServer<T>(name);
-  return server ? { snapshot: server, storage: 'server' } : { snapshot: readLocal<T>(name), storage: 'this-browser' };
+  if (server) {
+    serverSeen = true;
+    return { snapshot: server, storage: 'server' };
+  }
+  // Never fall back to this browser mid-game: changes saved there would silently never reach anyone.
+  if (serverSeen) throw new Error('Server unreachable');
+  return { snapshot: readLocal<T>(name), storage: 'this-browser' };
 }
 
 /** Writes `doc` if nobody else wrote since `expectedVersion`. Returns the new version, or null on conflict. */
@@ -89,10 +102,12 @@ export function useSharedDoc<T>(name: string, pollMs: number) {
   }, [name, accept]);
 
   useEffect(() => {
-    refresh();
-    const timer = setInterval(() => document.visibilityState === 'visible' && refresh(), pollMs);
-    const onStorage = (e: StorageEvent) => e.key === localKey(name) && refresh();
-    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    // A failed poll keeps what we have; the next poll tries again.
+    const poll = () => refresh().catch(() => undefined);
+    poll();
+    const timer = setInterval(() => document.visibilityState === 'visible' && poll(), pollMs);
+    const onStorage = (e: StorageEvent) => e.key === localKey(name) && poll();
+    const onVisible = () => document.visibilityState === 'visible' && poll();
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -102,24 +117,32 @@ export function useSharedDoc<T>(name: string, pollMs: number) {
     };
   }, [name, pollMs, refresh]);
 
-  /** Applies a change. Resolves to an error message if the change was refused, otherwise null. */
+  /**
+   * Applies a change. Resolves to an error message if the change was refused or couldn't be saved, otherwise null.
+   * When several devices save at once, retries are spread out with random waits so they stop colliding.
+   */
   const update = useCallback(
     async (change: Change<T>): Promise<string | null> => {
       let current = latest.current;
       let st = storageRef.current;
-      for (let attempt = 0; attempt < 6; attempt++) {
-        if (!current || !st || attempt > 0) {
-          const fresh = await refresh();
-          current = fresh.s;
-          st = fresh.st;
+      try {
+        for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+          if (attempt > 0) await wait(Math.random() * Math.min(1000, 60 * 2 ** attempt));
+          if (!current || !st || attempt > 0) {
+            const fresh = await refresh();
+            current = fresh.s;
+            st = fresh.st;
+          }
+          const next = change(current.doc, serverNow());
+          if (typeof next === 'string') return next;
+          const version = await write(name, st, current.version, next);
+          if (version !== null) {
+            accept({ doc: next, version }, st);
+            return null;
+          }
         }
-        const next = change(current.doc, serverNow());
-        if (typeof next === 'string') return next;
-        const version = await write(name, st, current.version, next);
-        if (version !== null) {
-          accept({ doc: next, version }, st);
-          return null;
-        }
+      } catch {
+        return CONNECTION_ERROR;
       }
       return 'Too many people changing things at once. Try again.';
     },

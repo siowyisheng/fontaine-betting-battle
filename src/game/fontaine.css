@@ -212,3 +212,104 @@
 .fb-author-answer small { color: var(--ink-dim); }
 .fb-author-answer.fb-invalid input { border-color: #ff9a8a; }
 .fb-author-answer.fb-invalid small { color: #ff9a8a; }
+
+/* ---------- Bonks ---------- */
+.fb-bonkable { cursor: pointer; }
+.fb-bonkable:hover, .fb-bonkable:focus-visible { outline: 2px dashed var(--fb-gold); outline-offset: 3px; }
+.fb-bonk-hint { margin: 0; font-size: 0.85rem; color: var(--ink-dim); text-align: center; }
+.fb-guess-status .fb-bonk-hint { font-family: Georgia, serif; font-size: 1.6vh; color: var(--ink-dim); }
+.fb-bonked { margin: 0; text-align: center; color: var(--fb-gold); font-family: 'Cinzel', Georgia, serif; }
+@keyframes fb-bonk-shake {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  12% { transform: translateX(-5px) rotate(-4deg); }
+  24% { transform: translateX(5px) rotate(4deg); }
+  36% { transform: translateX(-4px) rotate(-3deg); }
+  48% { transform: translateX(4px) rotate(3deg); }
+  60% { transform: translateX(-2px) rotate(-1.5deg); }
+  72% { transform: translateX(2px) rotate(1.5deg); }
+}
+@keyframes fb-bonk-shake-flat {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-8px); } 30% { transform: translateX(8px); }
+  45% { transform: translateX(-6px); } 60% { transform: translateX(6px); } 75% { transform: translateX(-3px); }
+}
+.fb-shake { animation: fb-bonk-shake 0.5s ease-in-out; }
+.fb-guess-form.fb-shake, .fb-bet-panel.fb-shake { animation-name: fb-bonk-shake-flat; }
+@media (prefers-reduced-motion: reduce) { .fb-shake { animation: none !important; outline: 3px solid var(--fb-gold); } }
+
+/* ---------- Host extras ---------- */
+.fb-hostbar .fb-home { font-size: 0.85rem; align-self: center; margin-right: 0.4rem; }
+.fb-adjust .fb-remove { color: #ff9a8a; border-color: #ff9a8a; }
+
+/* ---------- Player page: phone first, the full board beside the controls on a PC ---------- */
+.fb-player .fb-wide-only { display: none; }
+.fb-banner { margin: 0; padding: 0.5rem 1rem; }
+.fb-player-main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.fb-player-panel { flex: 1; display: flex; flex-direction: column; }
+.fb-waiting { flex: none; padding: 1rem 0; }
+.fb-lobby-actions { display: flex; gap: 0.6rem; justify-content: center; }
+.fb-player .fb-lobby-players { justify-content: center; gap: 0.4rem; }
+.fb-player .fb-lobby-players li { font-size: 1rem; padding: 0.3em 0.9em; }
+.fb-my-guess { flex: none; padding: 1rem 0; }
+
+.fb-guessing-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: center; }
+.fb-guessing-list li { padding: 0.35em 0.9em; border-radius: 999px; border: 2px solid var(--player); color: var(--ink-dim); }
+.fb-guessing-list li.fb-done { background: var(--player); color: #0a1433; }
+.fb-guessing-list { display: grid; gap: 0.4rem; }
+
+.fb-player-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.fb-player-list li {
+  display: grid; grid-template-columns: 1fr auto; gap: 0 0.6rem; align-items: center; padding: 0.45rem 0.7rem;
+  background: #050a1ecc; border-left: 4px solid var(--player); border-radius: 0 8px 8px 0;
+}
+.fb-player-list li.fb-me { background: #13224d; }
+.fb-player-list-name { color: var(--player); font-weight: bold; }
+.fb-player-list li .fb-dim { grid-column: 1; font-size: 0.8rem; }
+.fb-player-list-mora { grid-column: 2; grid-row: 1 / 3; display: inline-flex; align-items: center; gap: 0.3em; font-family: 'Cinzel', Georgia, serif; font-size: 1.1rem; }
+.fb-player-list-mora img { height: 1.1rem; }
+.fb-player-list-mora small { font-size: 0.85rem; margin-right: 0.3em; }
+
+.fb-bet-panel { display: flex; flex-direction: column; gap: 0.8rem; }
+.fb-bet-panel h2 { margin: 0; }
+.fb-phone-markers { display: flex; flex-wrap: wrap; gap: 0.25rem; justify-content: end; max-width: 9rem; }
+.fb-mini-marker { display: inline-flex; align-items: center; gap: 0.15rem; }
+.fb-mini-marker i {
+  display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; font-style: normal; font-weight: bold; font-size: 0.75rem;
+  background: var(--player); color: #0a1433; border: 2px dashed #fff8;
+}
+.fb-mini-marker b { font-size: 0.75rem; color: var(--fb-gold); }
+li.fb-phone-slot { list-style: none; width: 100%; display: grid; grid-template-columns: 3.4rem 1fr auto; align-items: center; gap: 0.6rem;
+  background: linear-gradient(180deg, #13224d, #0a1433); border: 1px solid var(--fb-gold-dim); border-radius: 10px; padding: 0.7rem; }
+.fb-slot-won { border-color: var(--fb-gold) !important; box-shadow: 0 0 18px #e2c17888; background: linear-gradient(180deg, #3b3a6e, #1a2252) !important; }
+.fb-slot-lost { opacity: 0.45; }
+
+.fb-my-marker { grid-template-columns: auto 1fr auto; }
+.fb-my-marker > span:nth-child(2) { grid-column: auto; }
+.fb-my-marker .fb-pick-up { grid-column: 3; }
+.fb-mora-control { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.6rem; }
+.fb-mora-control input[type='range'] { width: 100%; accent-color: var(--fb-gold); height: 2rem; }
+.fb-mora-box { display: inline-flex; align-items: center; gap: 0.15rem; font-family: 'Cinzel', Georgia, serif; color: var(--fb-gold); }
+.fb-mora-box input {
+  width: 3.2rem; font: inherit; font-size: 1.1rem; text-align: center; padding: 0.15em 0.2em; border-radius: 8px;
+  border: 1px solid var(--fb-gold-dim); background: #0a1433; color: #fff;
+}
+.fb-marker-status { grid-column: 1 / -1; font-size: 0.85rem; }
+.fb-marker-status:empty { display: none; }
+.fb-save-state { color: var(--ink-dim); }
+.fb-phone button.fb-retry { background: #ff9a8a; color: #2a0a0a; font-size: 0.85rem; padding: 0.3em 0.9em; }
+
+@media (min-width: 900px) {
+  .fb-player { height: 100vh; overflow: hidden; }
+  .fb-player .fb-wide-only { display: grid; }
+  .fb-player .fb-narrow-only { display: none; }
+  .fb-player-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; flex-direction: row; overflow: hidden; }
+  .fb-player-board {
+    grid-template-rows: minmax(0, 1fr) auto; min-height: 0; padding-bottom: 1.4vh;
+    background: linear-gradient(180deg, #08102bf0 0%, #0a1433e6 50%, #050a1ef5 100%), var(--opera) center / cover;
+  }
+  .fb-player-board .fb-stage { padding: 2.5vh 1.5vw 1vh; }
+  .fb-player-board .fb-question h1 { max-width: 90%; }
+  .fb-player-board .fb-lobby, .fb-player-board .fb-final { padding: 3vh 2vw 0; grid-template-columns: 34% 1fr; }
+  .fb-player-board .fb-podium { grid-template-columns: repeat(3, minmax(0, 9vw)); }
+  .fb-player-panel { overflow-y: auto; border-left: 1px solid var(--fb-gold-dim); background: #050a1e; }
+}

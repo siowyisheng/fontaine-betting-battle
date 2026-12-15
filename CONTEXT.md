@@ -1,6 +1,6 @@
 # Fontaine Betting Battle
 
-A number-guessing and betting game for friends, rethemed around Fontaine from Genshin Impact. One laptop shows the board on a TV; each Player guesses and bets from their own phone.
+A number-guessing and betting game for friends, rethemed around Fontaine from Genshin Impact. Played over voice chat: each Player on their own PC or phone, the Host on their own PC. It still works in one room with the Host's PC on a TV.
 
 Copied from the Fontaine Betting Battle Activity in siowyisheng/big-meet-2026.
 
@@ -19,11 +19,14 @@ One play-through: 7 Questions, everyone starting at a 0 Stash; the biggest Stash
 _Avoid_: game (too broad), match
 
 **Player**:
-Someone guessing and betting from their phone. Each gets a color on joining. Not the Host.
+Someone guessing and betting from their own PC or phone. Each gets a color on joining. At most 7 per Battle. Not the Host.
 _Avoid_: Contestant
 
 **Host**:
-The person at the laptop who moves the Battle from one step to the next. Not a Player. Nothing moves on a timer.
+The person who moves the Battle from one step to the next, from their own PC. Not a Player, and never plays (they usually wrote the Questions). Nothing moves on a timer.
+
+**Lobby**:
+The wait before a Battle's first Question. Players join here, and can change their Player Name or leave.
 
 **Question**:
 A text question, written ahead of time on the authoring page, usually with its Answer. One written without an Answer gets it from the Host at the reveal. A Battle plays unplayed Questions in list order; the Host can skip one, and the next unplayed one takes its place.
@@ -65,7 +68,14 @@ The Slot holding the closest Guess that is not over the Answer; Smaller than all
 A Player's Mora total, shown on the board at all times. Starts at 0 each Battle. Rises from Bets on the Winning Slot and from having written the winning Guess; falls by Mora lost on other Slots.
 _Avoid_: score, money, bank
 
+**Bonk**:
+A nudge to hurry a Player who is holding up the Battle: one who hasn't sent a Guess yet while Guesses are being collected, or hasn't placed both Bet Markers while Bets are open. Any Player or the Host can Bonk anyone else, as often as they like. Everyone sees who was Bonked, but not who Bonked them.
+_Avoid_: poke, nudge, ping
+
 ## Relationships
 
+- Everyone sees the same board: every Guess once shown, every Bet as it is placed, every Stash
+- The Host can remove a Player at any time; a removed Player's Stash leaves with them
 - A Player may put both Bet Markers on any Slots, including the same Slot or someone else's Guess
 - A Bet can only stack Mora the Player has in their Stash
+- A Bet changed after the Host locks Bets does not count; the Bet the game had at the lock does
