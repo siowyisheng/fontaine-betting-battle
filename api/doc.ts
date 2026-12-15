@@ -29,7 +29,10 @@ const json = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 
-const keys = (name: string) => [`doc:${name}`, `doc:${name}:version`];
+// Every key starts with this app's own prefix, so it can share a Redis database with other sites
+// (such as the Big Meet site, whose Fontaine Activity uses the same document names).
+const PREFIX = 'fbb:';
+const keys = (name: string) => [`${PREFIX}doc:${name}`, `${PREFIX}doc:${name}:version`];
 
 export async function GET(request: Request): Promise<Response> {
   const db = redis();
