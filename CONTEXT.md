@@ -61,8 +61,12 @@ _Avoid_: space, column
 What a Slot pays: 2:1 in the middle, then 3:1, 4:1 and 5:1 going outward; Smaller than all pays 6:1.
 
 **Bet Marker**:
-One of the two free markers each Player places on Slots every Question. Markers always come back after the Question; Mora can be stacked on one.
-_Avoid_: chip, token
+One of the two free markers each Player places on Slots every Question, in the Player's color. Markers always come back after the Question; Mora can be stacked on one.
+_Avoid_: chip (that is Mora), token
+
+**Mora Chip**:
+How Mora stacked on a Bet Marker is shown on the board: piles of chips worth 1M, 5M, 25M, 100M and 500M, the fewest that make the amount. The board never shows a Bet's Mora as a number.
+_Avoid_: coin, token
 
 **Bet**:
 A Bet Marker on a Slot, plus any Mora stacked on it.
@@ -93,3 +97,4 @@ _Avoid_: poke, nudge, ping
 - A Player may put both Bet Markers on any Slots, including the same Slot or someone else's Guess
 - A Bet can only stack Mora the Player has in their Stash
 - A Bet changed after the Host locks Bets does not count; the Bet the game had at the lock does
+- A Battle ended early, to start another Question Set, changes no Record Score and makes nothing Played

@@ -59,6 +59,11 @@ async function read<T>(name: string): Promise<{ snapshot: Snapshot<T>; storage: 
   return { snapshot: readLocal<T>(name), storage: 'this-browser' };
 }
 
+/** Reads a document once, e.g. an old one to migrate from. */
+export async function readSharedDoc<T>(name: string): Promise<T | null> {
+  return (await read<T>(name)).snapshot.doc;
+}
+
 /** Writes `doc` if nobody else wrote since `expectedVersion`. Returns the new version, or null on conflict. */
 async function write<T>(name: string, storage: Storage, expectedVersion: number, doc: T): Promise<number | null> {
   if (storage === 'this-browser') {

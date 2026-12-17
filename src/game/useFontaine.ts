@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSharedDoc } from '../shared/sharedDoc';
+import { readSharedDoc, useSharedDoc } from '../shared/sharedDoc';
 import { addBonk, newlyBonked, type BonkDoc } from './bonks';
-import { newQuestionSet, type QuestionSet } from './questions';
-import { canBeBonked, newFontaineGame, type FontaineGame } from './rules';
+import { migrateLegacy, type LegacyQuestionsDoc, type QuestionSetsDoc } from './questions';
+import { canBeBonked, newFontaineGame, upgrade, type FontaineGame } from './rules';
 
 /** The live Battle, shared by the TV and every Player's phone. */
 export function useFontaineGame(pollMs = 600) {
@@ -12,19 +12,27 @@ export function useFontaineGame(pollMs = 600) {
   }, [loaded, doc, update]);
   const act = useCallback(
     (rule: (game: FontaineGame, now: number) => FontaineGame | string) =>
-      update((d, now) => (d ? rule(d, now) : 'No game yet.')),
+      update((d, now) => (d ? rule(upgrade(d), now) : 'No game yet.')),
     [update],
   );
-  return { game: doc, storage, act };
+  return { game: doc && upgrade(doc), storage, act };
 }
 
-/** The Host's authored Questions. */
-export function useQuestionSet(pollMs = 5000) {
-  const { doc, loaded, update } = useSharedDoc<QuestionSet>('fontaine-questions', pollMs);
+/** Every Question Set. The first time, they are made from the Questions saved before Question Sets. */
+export function useQuestionSets(pollMs = 5000) {
+  const { doc, loaded, update } = useSharedDoc<QuestionSetsDoc>('fontaine-question-sets', pollMs);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (loaded && !doc) update((d) => d ?? newQuestionSet());
-  }, [loaded, doc, update]);
-  return { questionSet: doc, update };
+    if (!loaded || doc) return;
+    // If the old Questions can't be read, try again rather than start without them.
+    let retry: ReturnType<typeof setTimeout>;
+    readSharedDoc<LegacyQuestionsDoc>('fontaine-questions').then(
+      (legacy) => update((d) => d ?? migrateLegacy(legacy, Date.now())),
+      () => (retry = setTimeout(() => setAttempt((n) => n + 1), 3000)),
+    );
+    return () => clearTimeout(retry);
+  }, [loaded, doc, update, attempt]);
+  return { sets: doc?.sets ?? null, update };
 }
 
 export const MORA_ICON = '/art/mora.webp';

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import { NameGate } from '../shared/NameGate';
 import { getDeviceId, setPlayerName, usePlayerName } from '../shared/player';
 import { CONNECTION_ERROR } from '../shared/sharedDoc';
-import { Board, FinalResults, GuessStatus, Lobby, QuestionHeader, StashBar, bonkable, playerStatus } from './Board';
+import { Board, FinalResults, GuessStatus, Lobby, QuestionHeader, StashBar, bonkable, playerStatus, type BoardBetting } from './Board';
 import {
   MARKERS_PER_PLAYER, MAX_PLAYERS, ODDS, QUESTIONS_PER_BATTLE, SMALLER_THAN_ALL, canBetOn, formatMora, formatNumber, join,
   leave, parseNumber, ranking, renamePlayer, setBets, submitGuess, type Bet, type FontaineGame, type Player,
@@ -53,6 +53,15 @@ export function PlayPage() {
       </div>
     );
 
+  return <PlayerScreen game={game} me={me} act={act} bonks={bonks} storage={storage} />;
+}
+
+function PlayerScreen({ game, me, act, bonks, storage }: { game: FontaineGame; me: Player; act: Act; bonks: Bonks; storage: string | null }) {
+  const draft = useBetDraft(game, me, act);
+  const betting: BoardBetting | undefined =
+    game.step === 'betting' && !me.sittingOut
+      ? { deviceId: me.deviceId, bets: draft.bets, canPlace: draft.bets.length < MARKERS_PER_PLAYER, place: draft.place, pickUp: draft.pickUp }
+      : undefined;
   return (
     <div className="fb-phone fb-player" style={{ ...color(me), '--opera': `url(${ART.opera})` } as CSSProperties}>
       <header className="fb-phone-top">
@@ -63,10 +72,10 @@ export function PlayPage() {
       {storage === 'this-browser' && <p className="fb-error fb-banner">Not connected to the server: you’re playing on your own.</p>}
       <div className="fb-player-main">
         <section className="fb-player-board fb-wide-only">
-          <WideBoard game={game} bonks={bonks} me={me} />
+          <WideBoard game={game} bonks={bonks} me={me} betting={betting} />
         </section>
         <aside className="fb-player-panel">
-          <Panel game={game} me={me} act={act} bonks={bonks} />
+          <Panel game={game} me={me} act={act} bonks={bonks} draft={draft} />
         </aside>
       </div>
     </div>
@@ -74,7 +83,7 @@ export function PlayPage() {
 }
 
 /** The board as the Host sees it, for a PC. */
-function WideBoard({ game, bonks, me }: { game: FontaineGame; bonks: Bonks; me: Player }) {
+function WideBoard({ game, bonks, me, betting }: { game: FontaineGame; bonks: Bonks; me: Player; betting?: BoardBetting }) {
   return (
     <>
       {game.step === 'lobby' && <Lobby game={game} />}
@@ -82,7 +91,7 @@ function WideBoard({ game, bonks, me }: { game: FontaineGame; bonks: Bonks; me: 
       {game.step !== 'lobby' && game.step !== 'final' && game.current && (
         <main className="fb-stage">
           <QuestionHeader game={game} />
-          {game.step === 'guessing' ? <GuessStatus game={game} bonks={bonks} viewerId={me.deviceId} /> : <Board game={game} />}
+          {game.step === 'guessing' ? <GuessStatus game={game} bonks={bonks} viewerId={me.deviceId} /> : <Board game={game} betting={betting} />}
         </main>
       )}
       <StashBar game={game} bonks={bonks} viewerId={me.deviceId} />
@@ -90,14 +99,14 @@ function WideBoard({ game, bonks, me }: { game: FontaineGame; bonks: Bonks; me: 
   );
 }
 
-function Panel({ game, me, act, bonks }: { game: FontaineGame; me: Player; act: Act; bonks: Bonks }) {
+function Panel({ game, me, act, bonks, draft }: { game: FontaineGame; me: Player; act: Act; bonks: Bonks; draft: BetDraft }) {
   const shaking = bonks.shaking.has(me.deviceId);
   if (game.step === 'lobby') return <LobbyPanel game={game} me={me} act={act} />;
   if (game.step === 'final') {
     const place = ranking(game.players).find((r) => r.player.deviceId === me.deviceId)?.place ?? 0;
     return (
       <div className="fb-phone-body">
-        <Waiting title={place === 1 ? 'You win!' : `Place ${place}`} text={`Final Stash: ${formatMora(me.stash)}`} />
+        <Waiting title={place === 1 ? 'You win!' : `Place ${place}`} text={`Your Score: ${formatMora(me.stash)}`} />
         <PlayerList game={game} me={me} bonks={bonks} />
       </div>
     );
@@ -110,7 +119,7 @@ function Panel({ game, me, act, bonks }: { game: FontaineGame; me: Player; act: 
       ) : game.step === 'guessing' ? (
         <GuessForm key={`${game.questionNumber}-${game.current?.text}`} game={game} me={me} act={act} shaking={shaking} />
       ) : game.step === 'betting' || game.step === 'locked' ? (
-        <BetPanel key={game.questionNumber} game={game} me={me} act={act} shaking={shaking} />
+        <BetPanel game={game} me={me} draft={draft} shaking={shaking} />
       ) : (
         <Revealed game={game} me={me} />
       )}
@@ -243,8 +252,9 @@ const SOON_MS = 400;
  * Your Bets change on your screen at once and are sent shortly after you stop changing them
  * (when you let go of a slider, or just after your last tap). Every save sends your newest Bets,
  * so quick taps are never lost, and a failed save stays on screen until you retry it.
+ * Shared by the side panel and the board, so both show the same Bets.
  */
-function BetPanel({ game, me, act, shaking }: { game: FontaineGame; me: Player; act: Act; shaking: boolean }) {
+function useBetDraft(game: FontaineGame, me: Player, act: Act) {
   const serverBets = game.bets[me.deviceId] ?? [];
   const locked = game.step === 'locked';
   const [draft, setDraft] = useState<Bet[] | null>(null);
@@ -286,7 +296,7 @@ function BetPanel({ game, me, act, shaking }: { game: FontaineGame; me: Player; 
 
   /** `soon`: send shortly after the last change; `held`: a slider still being dragged (sent when let go). */
   const change = (next: Bet[], when: 'soon' | 'held' = 'soon') => {
-    if (locked) return;
+    if (game.step !== 'betting') return;
     draftRef.current = next;
     setDraft(next);
     setNote('');
@@ -305,18 +315,34 @@ function BetPanel({ game, me, act, shaking }: { game: FontaineGame; me: Player; 
       setNote(LATE);
     }
   }, [locked]);
+  // A new Question starts with no Bets and no notes.
+  useEffect(() => {
+    clearTimeout(timer.current);
+    draftRef.current = null;
+    setDraft(null);
+    setStatus('saved');
+    setNote('');
+  }, [game.questionNumber]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const place = (slot: number) => {
     if (bets.length >= MARKERS_PER_PLAYER) return setNote('Both Bet Markers are placed. Pick one up first.');
     change([...bets, { slot, mora: 0 }]);
   };
+  const pickUp = (n: number) => change(bets.filter((_, j) => j !== n));
   const setMora = (n: number, mora: number, when: 'soon' | 'held' = 'soon') => {
     const max = bets[n].mora + free;
     const clamped = Math.max(0, Math.min(max, Math.round(mora)));
     if (clamped !== bets[n].mora) change(bets.map((b, j) => (j === n ? { ...b, mora: clamped } : b)), when);
   };
 
+  return { bets, free, locked, status, note, flush, place, pickUp, setMora };
+}
+
+type BetDraft = ReturnType<typeof useBetDraft>;
+
+function BetPanel({ game, me, draft, shaking }: { game: FontaineGame; me: Player; draft: BetDraft; shaking: boolean }) {
+  const { bets, free, locked, status, note, flush, place, pickUp, setMora } = draft;
   const statusLabel =
     status === 'saving' ? <span className="fb-save-state">Saving…</span>
     : status === 'failed' ? <button className="fb-retry" onClick={flush}>Not saved – tap to retry</button>
@@ -336,7 +362,7 @@ function BetPanel({ game, me, act, shaking }: { game: FontaineGame; me: Player; 
     <div className={`fb-bet-panel${shaking ? ' fb-shake' : ''}`}>
       {shaking && <p className="fb-bonked">Bonk! Everyone’s waiting for your Bets.</p>}
       <p className="fb-phone-hint">
-        Tap a Slot to place a Bet Marker ({MARKERS_PER_PLAYER - bets.length} left). Free Mora: <strong>{formatMora(free)}</strong>
+        Tap a Slot<span className="fb-wide-inline"> here or on the board</span> to place a Bet Marker ({MARKERS_PER_PLAYER - bets.length} left). Free Mora: <strong>{formatMora(free)}</strong>
       </p>
       <ul className="fb-phone-slots">
         {game.slots.map((_, i) =>
@@ -355,7 +381,7 @@ function BetPanel({ game, me, act, shaking }: { game: FontaineGame; me: Player; 
             <div key={n} className="fb-my-marker">
               <i className="fb-marker-dot" />
               <span>{slotLabel(game, b.slot)} · {ODDS[b.slot]}:1</span>
-              <button className="ghost fb-pick-up" onClick={() => change(bets.filter((_, j) => j !== n))}>Pick up</button>
+              <button className="ghost fb-pick-up" onClick={() => pickUp(n)}>Pick up</button>
               <div className="fb-mora-control">
                 <input
                   type="range"
