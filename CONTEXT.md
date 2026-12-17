@@ -23,7 +23,7 @@ Someone guessing and betting from their own PC or phone. Each gets a color on jo
 _Avoid_: Contestant
 
 **Host**:
-The person who moves the Battle from one step to the next, from their own PC. Not a Player, and never plays (they usually wrote the Questions). Nothing moves on a timer.
+The person who moves the Battle from one step to the next, from their own PC, using a Question Set's passcode. Anyone with another Question Set's passcode can end a Battle early and start a new one with that set. Not a Player, and never plays (they usually wrote the Questions). Nothing moves on a timer.
 
 **Lobby**:
 The wait before a Battle's first Question. Players join here, and can change their Player Name or leave.
@@ -40,7 +40,7 @@ _Avoid_: Clue
 An optional note on a Question saying where its Answer comes from, shown at the reveal.
 
 **Played**:
-A Question that has been shown on the TV, including one that was skipped or replaced, or that the organiser marked Played to retire it. Played Questions are not picked by any Battle. The organiser can mark any Question unplayed again, except the one on the TV now.
+A Question Set whose Battle reached Final Results. Played Question Sets can still be hosted; they are listed after unplayed ones when choosing. Can be marked unplayed again by hand. A Battle ended early does not make its Question Set Played.
 
 **Replacement Question**:
 A Question the Host types on the spot to use instead of the one on screen, before Guesses are shown. It has no Answer until the Host enters one at the reveal, and is not saved into the Question Set. There is no skipping a Question without replacing it.
@@ -72,8 +72,15 @@ _Avoid_: wager (fine in speech, but Bet in the app)
 The Slot holding the closest Guess that is not over the Answer; Smaller than all if every Guess is over.
 
 **Stash**:
-A Player's Mora total, shown on the board at all times. Starts at 0 each Battle. Rises from Bets on the Winning Slot and from having written the winning Guess; falls by Mora lost on other Slots.
-_Avoid_: score, money, bank
+A Player's Mora total, shown on the board at all times. Starts at 0 each Battle. Rises from Bets on the Winning Slot and from having written the winning Guess; falls by Mora lost on other Slots. Once the Battle ends, it is that Player's Score.
+_Avoid_: money, bank; score while the Battle is still going
+
+**Score**:
+A Player's Stash at the end of a Battle, as shown at Final Results.
+
+**Record Score**:
+The biggest Score of any Battle ever, with the Player Name and the date it was set. Only beaten by a bigger Score, not matched; Players who tie above it share it. Shown in the Lobby and at Final Results.
+_Avoid_: high score, best Stash
 
 **Bonk**:
 A nudge to hurry a Player who is holding up the Battle: one who hasn't sent a Guess yet while Guesses are being collected, or hasn't placed both Bet Markers while Bets are open. Any Player or the Host can Bonk anyone else, as often as they like. Everyone sees who was Bonked, but not who Bonked them.
