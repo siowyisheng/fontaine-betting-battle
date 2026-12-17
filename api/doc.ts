@@ -6,7 +6,8 @@
 import { Redis } from '@upstash/redis';
 
 const NAME = /^[a-z0-9-]{1,32}$/;
-const MAX_BYTES = 100_000;
+// Room for a few hundred Question Sets in one document (Upstash takes requests up to 1 MB).
+const MAX_BYTES = 900_000;
 
 // Writes only if the stored version still equals the expected one.
 const COMPARE_AND_SET = `

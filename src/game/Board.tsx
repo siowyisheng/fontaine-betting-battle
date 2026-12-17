@@ -3,8 +3,8 @@
 import '@fontsource/cinzel/600.css';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import {
-  ODDS, QUESTIONS_PER_BATTLE, SMALLER_THAN_ALL, adjustStash, formatMora, formatNumber, ranking, removePlayer,
-  type FontaineGame, type Player,
+  CHIP_VALUES, ODDS, QUESTIONS_PER_BATTLE, SMALLER_THAN_ALL, adjustStash, canBetOn, formatMora, formatNumber, ranking, removePlayer, toChips,
+  type Bet, type FontaineGame, type Player, type RecordScore,
 } from './rules';
 import { ART, MORA_ICON, type Bonks } from './useFontaine';
 import './fontaine.css';
@@ -52,7 +52,9 @@ export function Lobby({ game, children }: { game: FontaineGame; children?: React
         <img src={ART.emblem} alt="" className="fb-emblem" />
         <h1>Fontaine Betting Battle</h1>
         <p>Guess the number. Bet on the closest Guess without going over.</p>
+        {game.setName && <p className="fb-lobby-set">Question Set: <strong>{game.setName}</strong></p>}
         {children}
+        <RecordLine record={game.record} />
         <ul className="fb-lobby-players">
           {game.players.map((p) => (
             <li key={p.deviceId} style={color(p)}>{p.name}</li>
@@ -84,41 +86,119 @@ export function GuessStatus({ game, bonks, viewerId }: { game: FontaineGame; bon
   );
 }
 
-export function Board({ game }: { game: FontaineGame }) {
-  const byId = (id: string) => game.players.find((p) => p.deviceId === id);
+/** The viewer's own Bets while they can still change them: the Slots and their own Markers become clickable. */
+export interface BoardBetting {
+  deviceId: string;
+  /** The viewer's Bets as on their screen, which can be ahead of the game's. */
+  bets: Bet[];
+  /** Bets are open and a Bet Marker is left to place. */
+  canPlace: boolean;
+  place: (slot: number) => void;
+  pickUp: (index: number) => void;
+}
+
+export function Board({ game, betting }: { game: FontaineGame; betting?: BoardBetting }) {
   const revealed = game.step === 'revealed';
+  const editable = !!betting && game.step === 'betting';
+  const betsOf = (p: Player) => (betting && p.deviceId === betting.deviceId ? betting.bets : (game.bets[p.deviceId] ?? []));
   return (
-    <section className="fb-board">
-      {game.slots.map((slot, i) => {
-        const open = i === SMALLER_THAN_ALL || slot.guess !== null;
-        const bets = game.players.flatMap((p) =>
-          (game.bets[p.deviceId] ?? []).map((b, n) => ({ player: p, mora: b.mora, key: `${p.deviceId}-${n}`, slot: b.slot })),
-        ).filter((b) => b.slot === i);
-        const won = revealed && game.winningSlot === i;
-        return (
-          <div key={i} className={`fb-slot ${open ? '' : 'fb-slot-empty'} ${won ? 'fb-won' : ''} ${revealed && !won ? 'fb-lost' : ''} ${i === SMALLER_THAN_ALL ? 'fb-smaller' : ''}`}>
-            <div className="fb-odds">{ODDS[i]} : 1</div>
-            <div className="fb-slot-guess" style={{ '--len': slot.guess !== null ? Math.max(6, formatNumber(slot.guess).length) : 6 } as CSSProperties}>
-              {i === SMALLER_THAN_ALL ? <span className="fb-smaller-label">Smaller than all</span> : slot.guess !== null ? formatNumber(slot.guess) : ''}
-            </div>
-            <div className="fb-guessers">
-              {slot.by.map((id) => {
-                const p = byId(id);
-                return p && <span key={id} style={color(p)}>{p.name}</span>;
+    <section className="fb-board-wrap">
+      <div className="fb-board">
+        {game.slots.map((slot, i) => {
+          const open = i === SMALLER_THAN_ALL || slot.guess !== null;
+          const bets = game.players
+            .flatMap((p) => betsOf(p).map((b, n) => ({ player: p, mora: b.mora, n, slot: b.slot })))
+            .filter((b) => b.slot === i);
+          const won = revealed && game.winningSlot === i;
+          const clickable = editable && betting.canPlace && canBetOn(game.slots, i);
+          const place = () => clickable && betting.place(i);
+          return (
+            <div
+              key={i}
+              className={`fb-slot ${open ? '' : 'fb-slot-empty'} ${won ? 'fb-won' : ''} ${revealed && !won ? 'fb-lost' : ''} ${i === SMALLER_THAN_ALL ? 'fb-smaller' : ''} ${clickable ? 'fb-slot-clickable' : ''}`}
+              {...(clickable && {
+                role: 'button',
+                tabIndex: 0,
+                title: 'Place a Bet Marker here',
+                onClick: place,
+                onKeyDown: (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), place()),
               })}
+            >
+              <div className="fb-odds">{ODDS[i]} : 1</div>
+              <div className="fb-slot-guess" style={{ '--len': slot.guess !== null ? Math.max(6, formatNumber(slot.guess).length) : 6 } as CSSProperties}>
+                {i === SMALLER_THAN_ALL ? <span className="fb-smaller-label">Smaller than all</span> : slot.guess !== null ? formatNumber(slot.guess) : ''}
+              </div>
+              <div className="fb-guessers">
+                {slot.by.map((id) => {
+                  const p = game.players.find((pl) => pl.deviceId === id);
+                  return p && <span key={id} style={color(p)}>{p.name}</span>;
+                })}
+              </div>
+              <div className="fb-bets">
+                {bets.map((b) => {
+                  const mine = editable && b.player.deviceId === betting.deviceId;
+                  return (
+                    <span key={`${b.player.deviceId}-${b.n}`} className="fb-marker" style={color(b.player)} title={b.player.name}>
+                      <i>{b.player.name.slice(0, 1).toUpperCase()}</i>
+                      {mine && (
+                        <button
+                          className="fb-pick-up-x"
+                          title="Pick up this Bet Marker"
+                          aria-label="Pick up this Bet Marker"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            betting.pickUp(b.n);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          ×
+                        </button>
+                      )}
+                      <MoraChips mora={b.mora} />
+                    </span>
+                  );
+                })}
+              </div>
             </div>
-            <div className="fb-bets">
-              {bets.map((b) => (
-                <span key={b.key} className="fb-marker" style={color(b.player)} title={b.player.name}>
-                  <i>{b.player.name.slice(0, 1).toUpperCase()}</i>
-                  {b.mora > 0 && <b>{formatMora(b.mora)}</b>}
-                </span>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+      <ChipKey />
     </section>
+  );
+}
+
+/** Mora on a Bet, as piles of Mora Chips: one pile per value, never a number. */
+export function MoraChips({ mora }: { mora: number }) {
+  const chips = toChips(mora);
+  if (chips.length === 0) return null;
+  return (
+    <span className="fb-chips">
+      {CHIP_VALUES.filter((v) => chips.includes(v)).map((v) => (
+        <span key={v} className="fb-pile">
+          {chips.filter((c) => c === v).map((_, n) => <i key={n} className={`fb-chip fb-chip-${v}`} />)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** What each Mora Chip is worth. */
+function ChipKey() {
+  return (
+    <div className="fb-chip-key" aria-label="Mora Chip values">
+      {[...CHIP_VALUES].reverse().map((v) => (
+        <span key={v}><i className={`fb-chip fb-chip-${v}`} />{formatMora(v)}</span>
+      ))}
+    </div>
+  );
+}
+
+export function RecordLine({ record, fresh }: { record: RecordScore; fresh?: boolean }) {
+  return (
+    <p className={`fb-record${fresh ? ' fb-record-new' : ''}`}>
+      {fresh ? 'New Record Score!' : 'Record Score:'} <img src={MORA_ICON} alt="" /><strong>{formatMora(record.score)}</strong> by {record.names.join(' & ')} on {record.date}
+    </p>
   );
 }
 
@@ -177,6 +257,7 @@ export function FinalResults({ game }: { game: FontaineGame }) {
       <img className="fb-final-art" src={ART.furina} alt="" />
       <div className="fb-final-body">
         <h1>The verdict</h1>
+        <RecordLine record={game.record} fresh={game.newRecord} />
         <div className="fb-podium">
           {podium.map((group, i) =>
             group.length === 0 ? <div key={i} /> : (
@@ -184,7 +265,7 @@ export function FinalResults({ game }: { game: FontaineGame }) {
                 {group.map(({ player }) => (
                   <div key={player.deviceId} className="fb-podium-name" style={color(player)}>
                     {player.name}
-                    <span><img src={MORA_ICON} alt="" />{formatMora(player.stash)}</span>
+                    <span title="Score"><img src={MORA_ICON} alt="" />{formatMora(player.stash)}</span>
                   </div>
                 ))}
                 <div className="fb-block">{group[0].place}</div>
@@ -195,7 +276,7 @@ export function FinalResults({ game }: { game: FontaineGame }) {
         {ranked.filter((r) => r.place > 3).length > 0 && (
           <ol className="fb-rest">
             {ranked.filter((r) => r.place > 3).map(({ player, place }) => (
-              <li key={player.deviceId} value={place}>{player.name}: {formatMora(player.stash)}</li>
+              <li key={player.deviceId} value={place}>{player.name}: Score {formatMora(player.stash)}</li>
             ))}
           </ol>
         )}

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthoredQuestion } from './questions';
 import {
-  ODDS, SMALLER_THAN_ALL, adjustStash, markAllUnplayed, setPlayed, finish, join, layOutSlots, lockBets, newBattle, newFontaineGame, parseNumber,
-  ranking, replaceQuestion, reveal, setBets, showGuesses, showQuestion, skipQuestion, submitGuess, undo,
-  canBeBonked, leave, removePlayer, renamePlayer,
+  FIRST_RECORD, ODDS, SMALLER_THAN_ALL, adjustStash, chooseSet, finish, formatDate, join, layOutSlots, lockBets, newBattle, newFontaineGame,
+  newGame, parseNumber, ranking, replaceQuestion, reveal, setBets, setSetPlayed, showGuesses, showQuestion, submitGuess, toChips, undo,
+  canBeBonked, leave, removePlayer, renamePlayer, upgrade,
   type FontaineGame,
 } from './rules';
 import { addBonk, newlyBonked } from './bonks';
+import { isComplete, migrateLegacy, newQuestionSet } from './questions';
 
 function ok(result: FontaineGame | string): FontaineGame {
   if (typeof result === 'string') throw new Error(`Refused: ${result}`);
@@ -14,10 +15,10 @@ function ok(result: FontaineGame | string): FontaineGame {
 }
 
 const Q = (id: string, answer: number): AuthoredQuestion => ({ id, text: `Question ${id}?`, answer, source: '' });
-const QUESTIONS = Array.from({ length: 20 }, (_, i) => Q(`q${i + 1}`, 100));
+const QUESTIONS = Array.from({ length: 7 }, (_, i) => Q(`q${i + 1}`, 100));
 
 function withPlayers(...ids: string[]) {
-  let g = newFontaineGame();
+  let g = ok(chooseSet(newFontaineGame(), 'set1', 'Hydro Trivia'));
   for (const id of ids) g = ok(join(g, id, id.toUpperCase()));
   return g;
 }
@@ -108,17 +109,16 @@ describe('a Question', () => {
 });
 
 describe('Questions and Battles', () => {
-  it('plays unplayed Questions in order; skipping and replacing use them up', () => {
+  it('plays the chosen Question Set in order; a Replacement Question does not use one up', () => {
+    expect(showQuestion(newFontaineGame(), QUESTIONS)).toMatch(/Choose a Question Set/);
     let g = ok(showQuestion(withPlayers('a'), QUESTIONS));
     expect(g.current?.questionId).toBe('q1');
     g = ok(submitGuess(g, 'a', 5));
-    g = ok(skipQuestion(g, QUESTIONS));
-    expect(g.current?.questionId).toBe('q2');
-    expect(g.guesses).toEqual({});
-    expect(g.questionNumber).toBe(1);
     g = ok(replaceQuestion(g, 'How many fish are in the Fountain of Lucine?'));
     expect(g.current).toMatchObject({ questionId: null, answer: null });
-    expect(g.played).toEqual(['q1', 'q2']);
+    expect(g.guesses).toEqual({});
+    g = ok(reveal(ok(lockBets(ok(showGuesses(ok(submitGuess(g, 'a', 5)))))), 6));
+    expect(ok(showQuestion(g, QUESTIONS)).current?.questionId).toBe('q2');
   });
 
   it('asks the Host for the Answer of a Replacement Question', () => {
@@ -137,50 +137,112 @@ describe('Questions and Battles', () => {
     expect(ok(reveal(g, 50)).winningSlot).toBe(4);
   });
 
-  it('skips Questions with no text', () => {
-    const g = ok(showQuestion(withPlayers('a'), [{ id: 'blank', text: '  ', answer: 5, source: '' }, ...QUESTIONS]));
-    expect(g.current?.questionId).toBe('q1');
+  it('refuses to show a Question that is not written yet', () => {
+    expect(showQuestion(withPlayers('a'), [{ id: 'blank', text: '  ', answer: 5, source: '' }, ...QUESTIONS])).toMatch(/Question 1 .* written/);
   });
 
-  it('lets the organiser mark Questions played or unplayed, but not the one in play now', () => {
-    let g = ok(showQuestion(withPlayers('a'), QUESTIONS)); // q1 in play
-    expect(setPlayed(g, 'q1', false)).toMatch(/in play/);
-    g = ok(setPlayed(g, 'q2', true)); // retire q2
-    g = ok(reveal(ok(lockBets(ok(showGuesses(ok(submitGuess(g, 'a', 1))))))));
-    expect(ok(showQuestion(g, QUESTIONS)).current?.questionId).toBe('q3');
-    expect(setPlayed(g, 'q1', false)).toMatch(/in play/); // still on screen until the next Question
-  });
-
-  it('keeps a mark when the Host presses Undo afterwards', () => {
-    let g = ok(showQuestion(withPlayers('a'), QUESTIONS));
-    g = ok(showGuesses(g)); // Undo copy holds played = ['q1']
-    g = ok(setPlayed(g, 'q5', true));
-    expect(ok(undo(g)).played).toContain('q5');
-  });
-
-  it('marks everything unplayed except the Question in play now', () => {
-    let g = ok(showQuestion(withPlayers('a'), QUESTIONS));
-    g = ok(setPlayed(ok(setPlayed(g, 'q7', true)), 'q8', true));
-    expect(ok(markAllUnplayed(g)).played).toEqual(['q1']);
-    expect(ok(markAllUnplayed(newFontaineGame(['q1', 'q2']))).played).toEqual([]);
-  });
-
-  it('makes a Question unplayed again when Show Question is undone', () => {
-    const g = ok(showQuestion(withPlayers('a'), QUESTIONS));
-    expect(ok(undo(g)).played).toEqual([]);
-  });
-
-  it('ends after 7 Questions; a new Battle takes the next 7 with Stashes at 0', () => {
+  it('ends after 7 Questions; New Battle keeps the Players with Stashes at 0 and no Question Set chosen', () => {
     let g = withPlayers('a', 'b');
     for (let i = 0; i < 7; i++) g = ok(reveal(toLocked(g, { a: 100 }, { a: [{ slot: 4, mora: 0 }] })));
     expect(showQuestion(g, QUESTIONS)).toMatch(/over/);
-    g = ok(finish(g));
+    g = ok(finish(g, '17 Dec 2026'));
     expect(ranking(g.players).map((r) => [r.player.deviceId, r.place])).toEqual([['a', 1], ['b', 2]]);
     g = ok(newBattle(g));
     expect(g.players.map((p) => p.stash)).toEqual([0, 0]);
-    expect(ok(showQuestion(g, QUESTIONS)).current?.questionId).toBe('q8');
+    expect(g.setId).toBeNull();
   });
 
+  it('lets the Host change the Question Set in the Lobby, or end a Battle early to start another', () => {
+    let g = withPlayers('a', 'b');
+    g = ok(chooseSet(g, 'set2', 'Pneuma'));
+    expect(g).toMatchObject({ step: 'lobby', setId: 'set2', players: [{ deviceId: 'a' }, { deviceId: 'b' }] });
+    g = ok(reveal(toLocked(g, { a: 100 }, { a: [{ slot: 4, mora: 0 }] })));
+    expect(g.players[0].stash).toBeGreaterThan(0);
+    g = ok(chooseSet(g, 'set3', 'Ousia'));
+    expect(g).toMatchObject({ step: 'lobby', setId: 'set3', setName: 'Ousia', questionNumber: 0 });
+    expect(g.players.map((p) => p.stash)).toEqual([0, 0]);
+    expect(g.playedSets).toEqual({}); // ended early: set2 is not Played
+  });
+
+  it('New Game clears the Players but keeps the Question Set, the Record Score and Played Question Sets', () => {
+    const g = { ...withPlayers('a'), record: { score: 900, names: ['A'], date: '1 Jan 2027' }, playedSets: { old: '1 Jan 2027' } };
+    expect(ok(newGame(g))).toMatchObject({ players: [], setId: 'set1', record: { score: 900 }, playedSets: { old: '1 Jan 2027' } });
+  });
+});
+
+describe('the Record Score and Played Question Sets', () => {
+  /** A Battle played to the last reveal, with these Stashes. */
+  function lastReveal(stashes: Record<string, number>) {
+    let g = withPlayers(...Object.keys(stashes));
+    for (let i = 0; i < 7; i++) g = ok(reveal(toLocked(g, { [Object.keys(stashes)[0]]: 1 })));
+    return { ...g, players: g.players.map((p) => ({ ...p, stash: stashes[p.deviceId] })) };
+  }
+
+  it('starts at 500M by krys on 16 Dec 2026', () => {
+    expect(newFontaineGame().record).toEqual({ score: 500, names: ['krys'], date: '16 Dec 2026' });
+  });
+
+  it('is beaten only by a bigger Score, at Final Results, and shared by everyone tied on it', () => {
+    expect(ok(finish(lastReveal({ a: 500, b: 3 }), '17 Dec 2026'))).toMatchObject({ record: FIRST_RECORD, newRecord: false });
+    const g = ok(finish(lastReveal({ a: 620, b: 620, c: 10 }), '17 Dec 2026'));
+    expect(g).toMatchObject({ newRecord: true, record: { score: 620, names: ['A', 'B'], date: '17 Dec 2026' } });
+    expect(ok(newBattle(g)).record.score).toBe(620);
+  });
+
+  it('marks the Question Set Played at Final Results; Undo takes that and a new Record back', () => {
+    const g = ok(finish(lastReveal({ a: 700 }), '17 Dec 2026'));
+    expect(g.playedSets).toEqual({ set1: '17 Dec 2026' });
+    expect(ok(undo(g))).toMatchObject({ playedSets: {}, record: FIRST_RECORD, newRecord: false });
+  });
+
+  it('lets a Question Set be marked unplayed or Played by hand, and keeps the mark through Undo', () => {
+    let g = ok(finish(lastReveal({ a: 1 }), '17 Dec 2026'));
+    g = ok(setSetPlayed(g, 'set1', false, '18 Dec 2026'));
+    expect(g.playedSets).toEqual({});
+    expect(ok(undo(g)).playedSets).toEqual({});
+    expect(setSetPlayed(g, 'set1', false, '18 Dec 2026')).toBe('No change.');
+    expect(ok(setSetPlayed(g, 'x', true, '18 Dec 2026')).playedSets).toEqual({ x: '18 Dec 2026' });
+  });
+
+  it('fills in a game saved before the Record Score', () => {
+    const { record: _r, playedSets: _p, setId: _s, ...old } = newFontaineGame();
+    expect(upgrade(old as FontaineGame)).toMatchObject({ record: FIRST_RECORD, playedSets: {}, setId: null });
+  });
+
+  it('writes dates like 16 Dec 2026', () => {
+    expect(formatDate(new Date(2026, 11, 16))).toBe('16 Dec 2026');
+  });
+});
+
+describe('Question Sets', () => {
+  it('always hold 7 Questions, and can be hosted once all 7 are written', () => {
+    const set = newQuestionSet(' Hydro Trivia ', 'hash', 1);
+    expect(set).toMatchObject({ name: 'Hydro Trivia', passcodeHash: 'hash' });
+    expect(set.questions).toHaveLength(7);
+    expect(isComplete(set)).toBe(false);
+    expect(isComplete({ ...set, questions: QUESTIONS })).toBe(true);
+  });
+
+  it('are made from the old single list in order, 7 at a time, keeping the old passcode', () => {
+    const old = [...Array.from({ length: 9 }, (_, i) => Q(`o${i}`, i)), { id: 'blank', text: ' ', answer: null, source: '' }];
+    const { sets } = migrateLegacy({ passcodeHash: 'old', questions: old }, 1000);
+    expect(sets.map((s) => [s.name, s.passcodeHash, s.questions.length])).toEqual([['Set 1', 'old', 7], ['Set 2', 'old', 7]]);
+    expect(sets[0].questions.map((q) => q.id)).toEqual(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6']);
+    expect(sets[1].questions.slice(0, 2).map((q) => q.id)).toEqual(['o7', 'o8']);
+    expect(isComplete(sets[1])).toBe(false);
+    expect(migrateLegacy(null, 1)).toEqual({ sets: [] });
+  });
+});
+
+describe('Mora Chips', () => {
+  it('show Mora as the fewest chips, biggest first', () => {
+    expect(toChips(0)).toEqual([]);
+    expect(toChips(37)).toEqual([25, 5, 5, 1, 1]);
+    expect(toChips(640)).toEqual([500, 100, 25, 5, 5, 5]);
+  });
+});
+
+describe('Players', () => {
   it('lets a late Player sit out until the next Question', () => {
     let g = ok(showGuesses(ok(showQuestion(withPlayers('a'), QUESTIONS))));
     g = ok(join(g, 'z', 'Zed'));

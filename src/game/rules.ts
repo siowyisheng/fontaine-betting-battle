@@ -56,11 +56,28 @@ export interface Bet {
   mora: number;
 }
 
+/** The biggest Score of any Battle ever. Amounts in millions of Mora. */
+export interface RecordScore {
+  score: number;
+  /** Everyone who finished on that Score, in that Battle. */
+  names: string[];
+  /** As shown, e.g. "16 Dec 2026". */
+  date: string;
+}
+
+export const FIRST_RECORD: RecordScore = { score: 500, names: ['krys'], date: '16 Dec 2026' };
+
 export interface FontaineGame {
   id: string;
   players: Player[];
-  /** Authored Question ids already shown in any Battle. Survives New Battle and New Game. */
-  played: string[];
+  /** The Question Set this Battle plays; null until the Host chooses one. */
+  setId: string | null;
+  setName: string;
+  /** Question Set id -> the date its Battle reached Final Results. Survives New Battle and New Game. */
+  playedSets: Record<string, string>;
+  record: RecordScore;
+  /** At Final Results: whether this Battle set the Record Score. */
+  newRecord: boolean;
   step: Step;
   /** 1–7 once the Battle has started. */
   questionNumber: number;
@@ -84,11 +101,18 @@ type Result = FontaineGame | string;
 const emptySlots = (): Slot[] => ODDS.map(() => ({ guess: null, by: [] }));
 const newId = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
 
-export function newFontaineGame(played: string[] = []): FontaineGame {
+/** What outlives every Battle and game: the Record Score and which Question Sets are Played. */
+type Carried = Partial<Pick<FontaineGame, 'record' | 'playedSets' | 'setId' | 'setName'>>;
+
+export function newFontaineGame(carried: Carried = {}): FontaineGame {
   return {
     id: newId(),
     players: [],
-    played,
+    setId: carried.setId ?? null,
+    setName: carried.setName ?? '',
+    playedSets: carried.playedSets ?? {},
+    record: carried.record ?? FIRST_RECORD,
+    newRecord: false,
     step: 'lobby',
     questionNumber: 0,
     current: null,
@@ -103,13 +127,42 @@ export function newFontaineGame(played: string[] = []): FontaineGame {
   };
 }
 
-/** The next Battle: same Players and colors, Stashes back to 0, the next unplayed Questions. */
+/** Fills in what a game saved before Question Sets and the Record Score doesn't have. */
+export function upgrade(game: FontaineGame): FontaineGame {
+  if (game.record && game.playedSets && game.setId !== undefined) return game;
+  return { ...game, setId: game.setId ?? null, setName: game.setName ?? '', playedSets: game.playedSets ?? {}, record: game.record ?? FIRST_RECORD, newRecord: game.newRecord ?? false };
+}
+
+const carried = (game: FontaineGame): Carried => ({ record: game.record, playedSets: game.playedSets });
+
+/** The next Battle: same Players and colors, Stashes back to 0, back to the Lobby with no Question Set chosen. */
 export function newBattle(game: FontaineGame): Result {
   return {
-    ...newFontaineGame(game.played),
+    ...newFontaineGame(carried(game)),
     removed: game.removed ?? [],
     players: game.players.map((p) => ({ ...p, stash: 0, sittingOut: false })),
   };
+}
+
+/** New Game: everyone leaves; the chosen Question Set stays chosen. */
+export function newGame(game: FontaineGame): Result {
+  return newFontaineGame({ ...carried(game), setId: game.setId, setName: game.setName });
+}
+
+/** A Battle is going: past the Lobby and not yet at Final Results. */
+export const inProgress = (game: FontaineGame) => game.step !== 'lobby' && game.step !== 'final';
+
+/**
+ * The Host chooses the Question Set to play. In the Lobby it just becomes the chosen one; otherwise
+ * (a Battle going, or ended) it starts a new Battle with it, which ends a Battle in progress early.
+ */
+export function chooseSet(game: FontaineGame, setId: string, setName: string): Result {
+  if (game.step === 'lobby') {
+    if (game.setId === setId && game.setName === setName) return 'No change.';
+    return { ...game, setId, setName, before: null };
+  }
+  const next = newBattle(game);
+  return typeof next === 'string' ? next : { ...next, setId, setName };
 }
 
 const snapshot = (game: FontaineGame): Omit<FontaineGame, 'before'> => {
@@ -205,13 +258,6 @@ export function adjustStash(game: FontaineGame, deviceId: string, delta: number)
 
 // ---------- Questions ----------
 
-/** Any Question with text can be played; one without an Answer gets it from the Host at the reveal. */
-const isPlayable = (q: AuthoredQuestion) => q.text.trim() !== '';
-
-export function nextUnplayed(questions: AuthoredQuestion[], played: string[]): AuthoredQuestion | undefined {
-  return questions.find((q) => isPlayable(q) && !played.includes(q.id));
-}
-
 const asCurrent = (q: AuthoredQuestion): CurrentQuestion => ({ questionId: q.id, text: q.text.trim(), answer: q.answer, source: q.source.trim() });
 
 const freshQuestion = {
@@ -223,29 +269,21 @@ const freshQuestion = {
   payouts: {},
 };
 
-/** Show Question (also Next Question): the next unplayed Question, now Played. */
+/** Show Question (also Next Question): the chosen Question Set's next Question, in order. */
 export function showQuestion(game: FontaineGame, questions: AuthoredQuestion[]): Result {
   if (game.step !== 'lobby' && game.step !== 'revealed') return 'Finish this Question first.';
   if (game.questionNumber >= QUESTIONS_PER_BATTLE) return 'The Battle is over.';
-  const q = nextUnplayed(questions, game.played);
-  if (!q) return 'No unplayed Questions left.';
+  if (!game.setId) return 'Choose a Question Set first.';
+  const q = questions[game.questionNumber];
+  if (!q?.text.trim()) return `Question ${game.questionNumber + 1} of this Question Set isn’t written yet.`;
   return step(game, {
     ...snapshot(game),
     ...freshQuestion,
     step: 'guessing',
     questionNumber: game.questionNumber + 1,
     current: asCurrent(q),
-    played: [...game.played, q.id],
     players: game.players.map((p) => ({ ...p, sittingOut: false })),
   });
-}
-
-/** Skip: the Question on screen stays Played and the next unplayed one takes its place. */
-export function skipQuestion(game: FontaineGame, questions: AuthoredQuestion[]): Result {
-  if (game.step !== 'guessing') return 'You can only skip before the Guesses are shown.';
-  const q = nextUnplayed(questions, game.played);
-  if (!q) return 'No unplayed Questions left.';
-  return step(game, { ...snapshot(game), ...freshQuestion, current: asCurrent(q), played: [...game.played, q.id] });
 }
 
 /** Replace: a Question typed on the spot. Its Answer is entered at the reveal. */
@@ -256,26 +294,15 @@ export function replaceQuestion(game: FontaineGame, text: string): Result {
   return step(game, { ...snapshot(game), ...freshQuestion, current: { questionId: null, text: clean, answer: null, source: '' } });
 }
 
-/** The authored Question in play right now, if any. */
-export const onTvNow = (game: FontaineGame) =>
-  game.step === 'lobby' || game.step === 'final' ? null : (game.current?.questionId ?? null);
-
-/** The organiser marks a Question Played (to retire it) or unplayed (to use it again). */
-export function setPlayed(game: FontaineGame, questionId: string, played: boolean): Result {
-  if (onTvNow(game) === questionId) return 'That Question is in play now.';
-  const isPlayed = game.played.includes(questionId);
-  if (isPlayed === played) return 'No change.';
-  const apply = (list: string[]) => (played ? [...list.filter((id) => id !== questionId), questionId] : list.filter((id) => id !== questionId));
+/** A Question Set marked Played (with the date) or unplayed by hand, on the authoring page. */
+export function setSetPlayed(game: FontaineGame, setId: string, played: boolean, date: string): Result {
+  if (!!game.playedSets[setId] === played) return 'No change.';
+  const apply = (list: Record<string, string>) => {
+    const { [setId]: _old, ...rest } = list ?? {};
+    return played ? { ...rest, [setId]: date } : rest;
+  };
   // Also change the Undo copy, so the Host's Undo never brings the old mark back.
-  return { ...game, played: apply(game.played), before: game.before && { ...game.before, played: apply(game.before.played) } };
-}
-
-/** Every Question unplayed again, except the one in play now. */
-export function markAllUnplayed(game: FontaineGame): Result {
-  const keep = onTvNow(game);
-  const apply = (list: string[]) => list.filter((id) => id === keep);
-  if (game.played.every((id) => id === keep)) return 'No change.';
-  return { ...game, played: apply(game.played), before: game.before && { ...game.before, played: apply(game.before.played) } };
+  return { ...game, playedSets: apply(game.playedSets), before: game.before && { ...game.before, playedSets: apply(game.before.playedSets) } };
 }
 
 // ---------- Guesses ----------
@@ -386,15 +413,46 @@ export function reveal(game: FontaineGame, typedAnswer?: number | null): Result 
   });
 }
 
-export function finish(game: FontaineGame): Result {
+/**
+ * Final Results: every Stash becomes a Score. A Score bigger than the Record Score sets a new one
+ * (shared by everyone on it), and the Question Set becomes Played. Undo takes both back.
+ */
+export function finish(game: FontaineGame, date: string): Result {
   if (game.step !== 'revealed' || game.questionNumber < QUESTIONS_PER_BATTLE) return 'Play all 7 Questions first.';
-  return step(game, { ...snapshot(game), step: 'final' });
+  const top = Math.max(...game.players.map((p) => p.stash));
+  const newRecord = game.players.length > 0 && top > game.record.score;
+  return step(game, {
+    ...snapshot(game),
+    step: 'final',
+    newRecord,
+    record: newRecord ? { score: top, names: game.players.filter((p) => p.stash === top).map((p) => p.name), date } : game.record,
+    playedSets: game.setId ? { ...game.playedSets, [game.setId]: date } : game.playedSets,
+  });
 }
 
 // ---------- Display ----------
 
 export const formatMora = (millions: number) => `${millions < 0 ? '−' : ''}${Math.abs(millions)}M`;
 export const formatNumber = (n: number) => n.toLocaleString('en-US');
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "16 Dec 2026", the same in every browser. */
+export const formatDate = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+
+export const formatRecord = (r: RecordScore) => `${formatMora(r.score)} by ${r.names.join(' & ')} on ${r.date}`;
+
+/** Mora Chip values, biggest first, in millions. */
+export const CHIP_VALUES = [500, 100, 25, 5, 1] as const;
+
+/** Mora as the fewest Mora Chips, biggest first: 37 -> [25, 5, 5, 1, 1]. */
+export function toChips(mora: number): number[] {
+  let left = Math.max(0, Math.floor(mora));
+  return CHIP_VALUES.flatMap((v) => {
+    const n = Math.floor(left / v);
+    left -= n * v;
+    return Array<number>(n).fill(v);
+  });
+}
 
 /** Players ranked by Stash, with shared places for equal Stashes. */
 export function ranking(players: Player[]): { player: Player; place: number }[] {
