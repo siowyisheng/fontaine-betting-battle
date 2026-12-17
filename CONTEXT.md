@@ -15,7 +15,7 @@ The number-guessing and betting game this repository runs, played as Battles.
 _Avoid_: Wits & Wagers
 
 **Battle**:
-One play-through: 7 Questions, everyone starting at a 0 Stash; the biggest Stash at the end wins, and equal Stashes share the win. A new Battle uses the next 7 unplayed Questions.
+One play-through of one Question Set's 7 Questions, everyone starting at a 0 Stash; the biggest Stash at the end wins, and equal Stashes share the win.
 _Avoid_: game (too broad), match
 
 **Player**:
@@ -28,15 +28,22 @@ The person who moves the Battle from one step to the next, from their own PC. No
 **Lobby**:
 The wait before a Battle's first Question. Players join here, and can change their Player Name or leave.
 
+**Question Set**:
+A Name, exactly 7 Questions in order, and a passcode chosen by whoever created it. Its passcode is needed to edit it, delete it, or host a Battle with it. One can be saved half-written, but only a complete one (all 7 Questions written) can be hosted.
+_Avoid_: Quiz, deck, round
+
 **Question**:
-A text question, written ahead of time on the authoring page, usually with its Answer. One written without an Answer gets it from the Host at the reveal. A Battle plays unplayed Questions in list order; the Host can skip one, and the next unplayed one takes its place.
+A text question in a Question Set, written ahead of time on the authoring page, usually with its Answer and optionally a Source. One written without an Answer gets it from the Host at the reveal.
 _Avoid_: Clue
+
+**Source**:
+An optional note on a Question saying where its Answer comes from, shown at the reveal.
 
 **Played**:
 A Question that has been shown on the TV, including one that was skipped or replaced, or that the organiser marked Played to retire it. Played Questions are not picked by any Battle. The organiser can mark any Question unplayed again, except the one on the TV now.
 
 **Replacement Question**:
-A Question the Host types on the spot to use instead of the one on screen, before Guesses are shown. It has no Answer until the Host enters one at the reveal. The Question it replaced counts as Played.
+A Question the Host types on the spot to use instead of the one on screen, before Guesses are shown. It has no Answer until the Host enters one at the reveal, and is not saved into the Question Set. There is no skipping a Question without replacing it.
 
 **Answer**:
 The true number for a Question: a whole number from 0 to 1 billion. Hidden until the reveal. A Question with no Answer yet (written without one, or a Replacement Question) gets it from the Host at the reveal; it is not saved back to the authoring page.
